@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -std=c11 -Wall -Wextra -g -Iinclude -D_POSIX_C_SOURCE=200809L
+CFLAGS = -std=c11 -Wall -Wextra -g -Iinclude
 LDFLAGS = -lws2_32
 
 SRC = $(wildcard src/StorageEngine/*.c)

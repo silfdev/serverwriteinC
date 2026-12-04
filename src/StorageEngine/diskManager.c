@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#define _df_OFFSET_BITS 64
+#define _FILE_OFFSET_BITS 64
 
 #include "storageEngine.h"
 #include "common.h"
@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include <errno.h>
 
-static int64_t get_df_size(int fd){
+static int64_t get_df_size(const int fd){
     struct stat st;
     if (fstat(fd, &st) < 0){
         perror("fstat");
@@ -24,14 +24,15 @@ static int64_t get_df_size(int fd){
 }
 
 int disk_close(DiskFile* df){
-    if (df->file_descriptor < 0 || df == NULL){
+    if (df == NULL || df->file_descriptor < 0){
         perror("FD close");
-        return 0;
+        return -EINVAL;
     }
 
     pthread_mutex_lock(&df->lock);
     if (close(df->file_descriptor) < 0){
         perror("Close");
+        pthread_mutex_unlock(&df->lock);
         return -errno;
     }
     df->file_descriptor = -1;
@@ -44,9 +45,12 @@ int disk_close(DiskFile* df){
 }
 
 int disk_read_page(DiskFile* df, void* buf, uint64_t page_id){
-    if (df->file_descriptor < 0 || df == NULL || !df->is_open){
+    if (df == NULL){
         perror("read df not found");
         return -EINVAL;
+    }
+    if (df->file_descriptor < 0 || !df->is_open){
+        return -EBADF;
     }
     if (page_id > UINT64_MAX / PAGE_SIZE){
         perror("page id overflow");
@@ -76,7 +80,7 @@ int disk_read_page(DiskFile* df, void* buf, uint64_t page_id){
             goto cleanup;
         }
         if (current_read == 0){
-            status = (total_read == 0) ? -ENOENT: -EIO;
+            status = -ENOENT;
             goto cleanup;
         }
         total_read += current_read;
@@ -89,10 +93,14 @@ cleanup:
 
 }
 int disk_write_page(DiskFile* df, const void* buf, uint64_t page_id){
-    if (df->file_descriptor < 0 || df == NULL || !df->is_open){
+    if (df == NULL){
         perror("write df not found");
         return -EINVAL;
     }
+    if (df->file_descriptor < 0 || !df->is_open){
+        return -EBADF;
+    }
+
     if (page_id > UINT64_MAX / PAGE_SIZE){
         perror("page id overflow");
         return -EOVERFLOW;
@@ -132,13 +140,19 @@ cleanup:
     return status;
 }
 
-uint64_t disk_get_page_count(DiskFile df){
+uint64_t disk_get_page_count(const DiskFile df){
+    if (df.file_descriptor < 0) return 0;
     return df.file_size / PAGE_SIZE;
 }
 
 DiskFile disk_open(const char* pathname){
     DiskFile df;
-    df.file_descriptor = open(pathname, O_CREAT | O_RDWR, 0644);
+    memset(&df, 0, sizeof(DiskFile));
+    df.file_descriptor = -1;
+    if (pathname == NULL){
+        return df;
+    }
+    df.file_descriptor = open(pathname, O_CREAT | O_RDWR | O_BINARY, 0644);
     if (df.file_descriptor < 0){
         perror("open error");
         return df;
@@ -154,23 +168,6 @@ DiskFile disk_open(const char* pathname){
     return df;
 }
 
-int page_init(uint8_t *page_buf) {
-    if (page_buf == NULL) {
-        return -EINVAL;
-    }
 
-    memset(page_buf, 0, PAGE_SIZE);
-
-    PageHeader *hdr = (PageHeader *)page_buf;
-    hdr->free_space_ptr = PAGE_SIZE;
-    hdr->slot_count = 0;
-    return 0;
-}
-
-int page_free(uint8_t* page_buf){
-    if (page_buf == NULL) return -1;
-    free(page_buf);
-    return 0;
-}
 
 
